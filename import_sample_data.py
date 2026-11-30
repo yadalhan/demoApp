@@ -395,14 +395,14 @@ def main(argv=None) -> int:
         return 0
 
     # 4) refuse to load over existing data unless --truncate/--append was explicit
-    existing_b = int(query_scalar(args, "select count(*) from ebiz.board") or 0)
-    existing_u = int(query_scalar(args, "select count(*) from ebiz.users") or 0)
+    existing_b = int(query_scalar(args, "select count(*) from board") or 0)
+    existing_u = int(query_scalar(args, "select count(*) from users") or 0)
     skipped_b = skipped_u = 0
     if (existing_b or existing_u) and args.append:
         # Skip samples whose id/user_id already exists, otherwise one UNIQUE violation would roll back everything
-        ids_u = {int(x) for x in query_scalar(args, "select id from ebiz.users").split() if x}
-        uids_u = set(query_scalar(args, "select user_id from ebiz.users").splitlines())
-        ids_b = {int(x) for x in query_scalar(args, "select id from ebiz.board").split() if x}
+        ids_u = {int(x) for x in query_scalar(args, "select id from users").split() if x}
+        uids_u = set(query_scalar(args, "select user_id from users").splitlines())
+        ids_b = {int(x) for x in query_scalar(args, "select id from board").split() if x}
         filtered_u = [r for r in users_out if r[0] not in ids_u and r[2] not in uids_u]
         skipped_u = len(users_out) - len(filtered_u)
         filtered_b = [r for r in board_out if r[0] not in ids_b]
@@ -422,13 +422,13 @@ def main(argv=None) -> int:
 
     sql = ["BEGIN;"]
     if args.truncate:
-        sql.append("TRUNCATE TABLE ebiz.users, ebiz.board RESTART IDENTITY;")
-    sql.append(copy_from(users_csv, "ebiz.users", USER_COLUMNS, null_marker=True) + ";")
-    sql.append(copy_from(board_csv, "ebiz.board", BOARD_COLUMNS, null_marker=True) + ";")
-    sql.append("SELECT setval(pg_get_serial_sequence('ebiz.users','id'), "
-               "COALESCE((SELECT MAX(id) FROM ebiz.users), 1));")
-    sql.append("SELECT setval(pg_get_serial_sequence('ebiz.board','id'), "
-               "COALESCE((SELECT MAX(id) FROM ebiz.board), 1));")
+        sql.append("TRUNCATE TABLE users, board RESTART IDENTITY;")
+    sql.append(copy_from(users_csv, "users", USER_COLUMNS, null_marker=True) + ";")
+    sql.append(copy_from(board_csv, "board", BOARD_COLUMNS, null_marker=True) + ";")
+    sql.append("SELECT setval(pg_get_serial_sequence('users','id'), "
+               "COALESCE((SELECT MAX(id) FROM users), 1));")
+    sql.append("SELECT setval(pg_get_serial_sequence('board','id'), "
+               "COALESCE((SELECT MAX(id) FROM board), 1));")
     sql.append("COMMIT;")
     script = tmpdir / "import.sql"
     script.write_text("\n".join(sql) + "\n", encoding="utf-8")
@@ -437,12 +437,12 @@ def main(argv=None) -> int:
     run_psql_file(args, script)
 
     # 5) verify the result
-    u_cnt = query_scalar(args, "select count(*) from ebiz.users")
-    b_cnt = query_scalar(args, "select count(*) from ebiz.board")
-    null_pii = query_scalar(args, "select count(*) from ebiz.users where phone_blind_idx is null")
+    u_cnt = query_scalar(args, "select count(*) from users")
+    b_cnt = query_scalar(args, "select count(*) from board")
+    null_pii = query_scalar(args, "select count(*) from users where phone_blind_idx is null")
     print(f"loaded: users {u_cnt} rows, board {b_cnt} rows ({null_pii} row(s) with a missing blind index)")
-    print(f"sequences: users -> {query_scalar(args, 'select last_value from ebiz.users_id_seq')}, "
-          f"board → {query_scalar(args, 'select last_value from ebiz.board_id_seq')}")
+    print(f"sequences: users -> {query_scalar(args, 'select last_value from users_id_seq')}, "
+          f"board → {query_scalar(args, 'select last_value from board_id_seq')}")
 
     for f in (users_csv, board_csv):
         f.unlink(missing_ok=True)
