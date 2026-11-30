@@ -74,7 +74,7 @@
                sum(length(content))                    as "contentSize",
                count(id)                               as "articles",
                to_char(max(created_date), 'yyyy-mm-dd hh24:mi:ss') as "lastTime"
-          from ebiz.board
+          from board
          group by created_date::date
          order by 1 desc
     </select>
