@@ -433,7 +433,8 @@ def main(argv=None) -> int:
     script = tmpdir / "import.sql"
     script.write_text("\n".join(sql) + "\n", encoding="utf-8")
 
-    print(f"\nloading (single transaction, psql \\copy): {args.db_name}.ebiz")
+    target_schema = query_scalar(args, "select current_schema()") or "search_path"
+    print(f"\nloading (single transaction, psql \\copy): {args.db_name} (schema {target_schema})")
     run_psql_file(args, script)
 
     # 5) verify the result
