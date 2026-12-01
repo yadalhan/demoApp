@@ -2,6 +2,8 @@
 
 A Spring Boot demo application with comprehensive features for board/article management.
 
+> 실행 스크립트(.sh/.py) 레퍼런스: [SCRIPT_REFERENCE.md](SCRIPT_REFERENCE.md)
+
 ## Features
 
 - **Spring Boot 3.4.0** with Java 21
