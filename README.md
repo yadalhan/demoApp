@@ -70,7 +70,7 @@ src/main/resources/
 migrations/
 └── 001_add_user_phone_and_blind_index.sql  # users.phone/phone_blind_idx/id_no_blind_idx 컬럼 추가
 
-bootstrap_blind_index_keys.py     # blind index HMAC 키 생성 helper (bootstrap_kek_dek.py와 동일한 패턴)
+bootstrap_blind_index_keys.py     # blind index HMAC 키 생성 helper (vault kv put 명령 출력)
 import_sample_data.py             # 샘플 JSON(board/users) 일괄 import - 평문 PII를 봉투 암호화 + blind index 계산해 적재
 openbao_keys.sh                   # OpenBao 키 세트 생성/이전/검증 (POSIX sh + bao CLI, python·jq 불필요)
 ```
@@ -119,24 +119,15 @@ spring.cloud.vault.fail-fast=false
 
 KEK는 **OpenBao Transit 엔진**(`transit/keys/kek`)에 있고 앱으로 내려오지 않는다. 앱은 KV의 wrapped DEK를
 `transit/decrypt`로 풀어 DEK만 메모리에 캐시한다(vault-crypto 2.2.0의 `TransitKeyWrapper`).
-KEK를 KV에 두던 이전 방식은 레거시이며, 이관 스크립트(`migrate_dek_to_transit.py`)로 데이터 재암호화 없이 전환했다.
+KEK를 KV에 두던 이전 방식은 레거시이며, 2026-11-13 완료된 1회성 이관으로 데이터 재암호화 없이 Transit 방식으로 전환했다. (이관 스크립트는 제거됨.)
 
 - **KEK**: `transit/keys/kek` (aes256-gcm96, exportable=false)
 - **Wrapped DEK**: `ebiz_service/data/ebiz_db/dek/{board,user-pii}` (값이 `vault:v1:...`)
 - **Blind index**: `ebiz_service/data/ebiz_db/blind-index/{user-phone,user-rrn}`
 - 앱 정책: `dek/*`, `blind-index/*` read + `transit/decrypt/kek` (KEK 경로 read 없음)
 
-이관/롤백:
-
-```bash
-# 이관 전 값은 600 권한의 백업 파일로 남는다(기본 ./dek_transit_backup.json)
-BAO_TOKEN=<admin> python3 migrate_dek_to_transit.py --backup ./dek_transit_backup.json
-
-# 롤백이 필요하면 백업의 dek-v{n} 값을 그대로 다시 kv put 한다(앱 0.0.20 + KV KEK 필요)
-
-> 2026-11-13: 이관 검증 후 KV의 `kek` 시크릿을 삭제했다(앱 토큰은 원래부터 403). 이 시점부터 KV KEK 방식으로의
-> 롤백은 불가능하며, 복구 수단은 OpenBao **Raft 스냅샷 + unseal 키**뿐이다.
-```
+> 2026-11-13: KV KEK → Transit 이관 검증 후 KV의 `kek` 시크릿을 삭제했다(앱 토큰은 원래부터 403).
+> 이관 스크립트는 제거되었고, KV KEK 방식으로의 롤백은 불가능하다(복구 수단은 OpenBao Raft 스냅샷 + unseal 키).
 
 ### (레거시) KV KEK 방식 — since 2026-08-19
 - **Mount**: `ebiz_service` (kv-v2)
@@ -144,7 +135,7 @@ BAO_TOKEN=<admin> python3 migrate_dek_to_transit.py --backup ./dek_transit_backu
 - **DEK paths**: `ebiz_db/dek/board`, `ebiz_db/dek/user-pii` — one wrapped DEK per service domain, versioned
 - **Blind index paths**: `ebiz_db/blind-index/user-phone`, `ebiz_db/blind-index/user-rrn` — one HMAC key per searchable field, unversioned (see `vault-crypto/README.md`의 "4. Blind Index")
 - **Server**: `http://192.168.2.57:28200` (OpenBao 2.6.2; the previous Vault at `:8200` is stopped)
-- See [KEK_DEK_ENCRYPTION_PLAN.md](KEK_DEK_ENCRYPTION_PLAN.md) for the full design, `bootstrap_kek_dek.py` for KEK/DEK secrets, and `bootstrap_blind_index_keys.py` for blind index secrets — both scripts only print `vault kv put` commands, they don't touch the KMS themselves
+- See [KEK_DEK_ENCRYPTION_PLAN.md](KEK_DEK_ENCRYPTION_PLAN.md) for the design. 레거시 KV KEK 부트스트랩 스크립트는 제거되었으며, 현재 키 구성은 demoApp의 `openbao_keys.sh` 또는 vault-crypto의 `bootstrap_openbao_project.*`로 수행한다.
 
 ### How It Works
 1. **vault-crypto package** (`com.xaan:vault-crypto:2.2.0`) provides KEK-DEK envelope encryption, BCrypt password hashing (`PasswordHasher`), blind index search (`BlindIndexService`), and a MyBatis `TypeHandler` base class (`EnvelopeCryptoTypeHandler`) - all password/PII-related crypto lives in the library, not in demoApp
@@ -165,27 +156,24 @@ Encryption functionality is extracted into a separate package:
   library first (`publishToMavenLocal`); otherwise dependency resolution fails when `~/.m2` only has
   an older version
 
-### Setting up Vault Secrets
-Both bootstrap scripts **only print** ready-to-run `vault kv put` commands — they never connect to
-Vault, so the operator reviews and runs them.
+### Setting up OpenBao Secrets (Transit KEK)
+
+현재 구성은 Transit KEK(`transit/keys/kek`) + KV wrapped DEK이며, 신규 환경의 키 구성은 demoApp의
+`openbao_keys.sh`(권장) 또는 vault-crypto의 `bootstrap_openbao_project.py/.sh`로 수행한다.
+두 도구 모두 namespace가 필수다.
 
 ```bash
-# Enable kv-v2 backend (if not already enabled)
-vault secrets enable -path=ebiz_service kv-v2
+# KEK + DEK + blind-index 키 + 정책/토큰 (기본 dry-run, 실제 저장은 --apply)
+sh ./openbao_keys.sh create --namespace <NS> \
+  --addr https://<openbao>:8200 --token "$BAO_TOKEN" \
+  --mount ebiz_service --base ebiz_db --apply
 
-# 1) KEK + per-domain wrapped DEKs (kek-v1 / dek-v1 / current-version)
-python3 bootstrap_kek_dek.py
-
-# 2) Blind-index HMAC keys (user-phone, user-rrn)
-python3 bootstrap_blind_index_keys.py
-
-# Verify
-vault kv get -mount=ebiz_service ebiz_db/kek
-vault kv get -mount=ebiz_service ebiz_db/dek/board
-vault kv get -mount=ebiz_service ebiz_db/dek/user-pii
-vault kv get -mount=ebiz_service ebiz_db/blind-index/user-phone
-vault kv get -mount=ebiz_service ebiz_db/blind-index/user-rrn
+# 구성 확인
+sh ./openbao_keys.sh show --namespace <NS> --mount ebiz_service --base ebiz_db
 ```
+
+> 과거 KV KEK용 `bootstrap_kek_dek.py`는 제거되었다. blind-index 키만 따로 생성할 때는
+> `bootstrap_blind_index_keys.py`를 사용한다.
 
 > The legacy single-key secret `ebiz_db/data-enc-key` (`fernet-key`) is **no longer read** by the
 > application. See [VAULT_AND_ENCRYPTION.md](VAULT_AND_ENCRYPTION.md) for the current architecture.
@@ -528,7 +516,7 @@ OpenBao kv-v2(`ebiz_service`)로 복사했으며, DB 암호문/애플리케이�
 - **TypeHandler adoption**: `config/mybatis/BoardPasswordTypeHandler`/`UserPiiTypeHandler` now handle encryption at the Mapper boundary. `BoardService`/`UserService` no longer call `PasswordService.encrypt*()`/`decrypt*()` at all - they pass/receive plain strings and `BoardMapper`/`UserMapper`'s SQL does the rest. `board.password` stays write-side-only (see `BoardMapper`'s comment - ~46k legacy rows would break every ordinary read otherwise); `users.id_no`/`phone` are wired both ways (no legacy data in that table)
 - **`users.phone` added** (AES-GCM encrypted, `user-pii` domain - same DEK as RRN): collected at registration (`auth/register.html` gained a phone field, digits-only enforced client-side via `oninput` stripping non-digits, `\d{9,11}` pattern) and validated server-side in `UserService.register()`
 - **Blind index search**: `users.phone_blind_idx`/`id_no_blind_idx` columns hold a deterministic HMAC-SHA256 of the phone/RRN, computed by `PasswordService.computePhoneBlindIndex()`/`computeRrnBlindIndex()`. New `/users` page (`UserAdminController`, `users/list.html`) lets you search by 이름 (LIKE, plaintext), 전화번호/주민등록번호 (exact match against the blind index column) - the search inputs also strip non-digits client-side
-- New `migrations/001_add_user_phone_and_blind_index.sql` (not run automatically - MyBatis has no `ddl-auto`, apply by hand) and `bootstrap_blind_index_keys.py` (prints `vault kv put` commands for the two blind-index HMAC keys, same non-executing pattern as `bootstrap_kek_dek.py`)
+- New `migrations/001_add_user_phone_and_blind_index.sql` (not run automatically - MyBatis has no `ddl-auto`, apply by hand) and `bootstrap_blind_index_keys.py` (prints `vault kv put` commands for the two blind-index HMAC keys; it only prints commands and does not touch the KMS)
 - `DekReencryptionService`/`UserMapper`/`BoardMapper` gained `*Raw` variants (`findAllRaw`, `updatePasswordRaw`, `updateResidentRegistrationNumberRaw`) so the DEK-rotation reencryption batch can still read/write raw ciphertext directly, bypassing the now-auto-encrypting TypeHandler (which would otherwise double-encrypt an already-encrypted value read back through it)
 - `PasswordServiceTest` rewritten to match the narrower `PasswordService` API (dropped `encryptBoardPassword`/`decryptBoardPassword`/`encryptUserPii`/`decryptUserPii`, all now unused since the TypeHandlers took over; added blind index coverage)
 - **Not yet deployed**: needs `migrations/001_...sql` applied to the production DB and `bootstrap_blind_index_keys.py`'s output run against Vault first - the blind index beans fail fast at startup (same as KEK/DEK) if their Vault secrets don't exist yet
@@ -633,9 +621,9 @@ OpenBao kv-v2(`ebiz_service`)로 복사했으며, DB 암호문/애플리케이�
 - `vault-crypto`: `KekService` rewritten to hold every loaded KEK version (like `DomainKeyRing` does for DEKs); wrapped-DEK bytes are now self-describing (`kekVersion(1B) | IV | ciphertext+tag`), so `unwrap()` picks the right KEK version even after a rotation
 - Added `KekProvider`/`VaultKekProvider` (KEK storage in Vault, versioned exactly like `DekProvider`/`VaultDekProvider`) and `KekRotationSupport` (issue a new KEK version, then re-wrap a domain's DEKs under it)
 - Added `retire(...)` to `DekProvider`/`VaultDekProvider` and `KekProvider`/`VaultKekProvider` for permanently removing a version once nothing depends on it
-- `bootstrap_kek_dek.py` updated to write the new versioned KEK format
+- 부트스트랩 스크립트를 갱신해 새 versioned KEK 포맷을 사용하도록 변경
 - Detailed KEK/DEK rotation runbook with procedure diagrams: [KEY_ROTATION_RUNBOOK.md](KEY_ROTATION_RUNBOOK.md) (myapp 8082 인스턴스 적용 노트·실측: §2.4, 셸/Python 경로 포함)
-- **Breaking**: the wrapped-DEK format changed (adds a version-prefix byte) - the KEK/DEK secrets created for v0.0.5 must be regenerated via the updated `bootstrap_kek_dek.py` before the app can start
+- **Breaking**: the wrapped-DEK format changed (adds a version-prefix byte) - the KEK/DEK secrets created for v0.0.5 must be regenerated via the updated bootstrap helper before the app can start
 - `vault-crypto` `0.0.5 → 0.0.6`, demoApp `0.0.5 → 0.0.6`
 
 ### v0.0.5 (2026-08-19)
@@ -736,22 +724,23 @@ demoApp이 쓰는 키 세트(Transit KEK + wrapped DEK + blind index 키 + 정�
 
 ```sh
 # 0) 현재 구성 조회 (읽기 전용)
-BAO_ADDR=http://<HOST>:28200 BAO_TOKEN=<token> sh ./openbao_keys.sh show
+BAO_NAMESPACE=<NS> BAO_ADDR=http://<HOST>:28200 BAO_TOKEN=<token> sh ./openbao_keys.sh show
 
 # 1) 새 서버에 신규 키 세트 생성 (빈 데이터/신규 배포)
-sh ./openbao_keys.sh create --addr http://<NEW_HOST>:28200 --token <root> \
+sh ./openbao_keys.sh create --namespace <NS> \
+    --addr http://<NEW_HOST>:28200 --token <root> \
     --policy demoapp-read --token-out ./demoapp-app-token --apply
 
-# 2) 기존 데이터 유지한 채 새 서버로 이전
-#    - 옛 서버에서 DEK 평문을 꺼내 새 KEK로 rewrap (버전 번호·current-version 유지)
-#    - blind index 키는 값을 그대로 복사 (새로 만들면 기존 인덱스 컬럼과 불일치)
-OLD_BAO_ADDR=http://<OLD_HOST>:28200 OLD_BAO_TOKEN=<old-root> \
-sh ./openbao_keys.sh migrate --addr http://<NEW_HOST>:28200 --token <new-root> --apply
+# 2) 기존 데이터 유지한 채 새 서버로 이전 (old namespace 필수)
+OLD_BAO_ADDR=http://<OLD_HOST>:28200 OLD_BAO_TOKEN=<old-root> OLD_BAO_NAMESPACE=<OLD_NS> \
+sh ./openbao_keys.sh migrate --namespace <NEW_NS> \
+    --addr http://<NEW_HOST>:28200 --token <new-root> --apply
 
 # 3) 모든 DEK 버전 round-trip 검증
-sh ./openbao_keys.sh verify --addr http://<NEW_HOST>:28200 --token <root>
+sh ./openbao_keys.sh verify --namespace <NS> --addr http://<NEW_HOST>:28200 --token <root>
 ```
 
+- `--namespace`(또는 `BAO_NAMESPACE`)는 필수이며, migrate는 `--old-namespace`(또는 `OLD_BAO_NAMESPACE`)도 필요하다
 - 경로 기본값: `--mount ebiz_service --base ebiz_db --transit-mount transit --transit-key kek`
 - 원본 경로가 다르면 `--old-mount/--old-base/--old-transit-key`로 지정
 - `dek-v{n}` 값은 `Base64URL(UTF-8("vault:vN:..."))` 형식이어야 한다(raw ciphertext를 넣으면 앱이

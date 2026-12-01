@@ -267,6 +267,6 @@ KekRotationSupport.issueNewKekVersion()  → 새 KEK 저장, current-version 갱
 | TypeHandler | `src/main/java/com/xaan/demo/config/mybatis/{BoardPasswordTypeHandler,UserPiiTypeHandler}.java` |
 | 매퍼 | `src/main/java/com/xaan/demo/domain/mapper/{BoardMapper,UserMapper}.java` |
 | 서비스 | `PasswordService`, `UserService`, `BoardService`, `UserSearchCacheService`, `DekReencryptionService` |
-| 운영 도구 | `bootstrap_kek_dek.py`, `bootstrap_blind_index_keys.py`, `dek_ops_batch.sh/.bat`, `deploy.sh/.bat`, `relink_prod_jar.sh` |
+| 운영 도구 | `openbao_keys.sh`, `bootstrap_blind_index_keys.py`, `dek_ops_batch.sh/.bat`, `deploy.sh/.bat`, `relink_prod_jar.sh` |
 | 헬스체크 | `src/main/java/com/xaan/demo/config/VaultHealthIndicator.java` (actuator) |
 | DB 마이그레이션 | `migrations/001_add_user_phone_and_blind_index.sql` (수동 실행) |

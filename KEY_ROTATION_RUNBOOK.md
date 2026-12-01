@@ -283,7 +283,7 @@ sequenceDiagram
 
 - `KEK_DEK_ENCRYPTION_PLAN.md` — 전체 설계와 단계별(P0~P5) 구현 이력
 - `vault-crypto/README.md` — `KekService`/`KekProvider`/`KekRotationSupport`/`DekProvider`/`DekRotationSupport`/`EnvelopeCryptoService.currentVersion()`/`versionOf()` API 문서, 트러블슈팅
-- `bootstrap_kek_dek.py` — 최초 KEK/DEK 생성(버전 1) 스크립트
+- `openbao_keys.sh` / vault-crypto `bootstrap_openbao_project.py` — 최초 KEK/DEK/blind-index 키 구성(Transit KEK)
 - `src/main/java/com/xaan/demo/service/DekOpsRunner.java` — rotate/reencrypt 트리거 로직(동시 실행 방지 가드 포함)
 - `src/main/java/com/xaan/demo/service/DekReencryptionService.java` — 도메인별 재암호화 배치(레거시 포맷은 `notEnvelopeFormat`으로 구분, 진짜 실패만 `failed`)
 - `dek_ops_batch.sh` / `dek_ops_batch.bat` — 독립 수동 배치 실행 스크립트(운영 서버 대상, ssh 원격 실행)

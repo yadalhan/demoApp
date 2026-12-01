@@ -43,22 +43,13 @@ demoApp의 암호화는 전부 `com.xaan:vault-crypto:2.0.1` 라이브러리에 
 | `ebiz_db/blind-index/user-phone` | `key` | 전화번호 blind index HMAC 키 (버전 없음) |
 | `ebiz_db/blind-index/user-rrn` | `key` | 주민등록번호 blind index HMAC 키 (버전 없음) |
 
-키를 만들 때는 스크립트가 출력하는 `vault kv put` 명령을 **사용자가 직접** 실행한다
-(스크립트는 Vault에 접속하지 않는다).
+키 구성은 demoApp의 `openbao_keys.sh`(Transit KEK + DEK + blind index + 정책/토큰) 또는
+vault-crypto의 bootstrap 도구로 수행한다. (과거 KV KEK용 `bootstrap_kek_dek.py`는 제거됨.)
 
 ```bash
-# KEK + 도메인별 wrapped DEK (kek-v1 / dek-v1, current-version=1)
-python3 bootstrap_kek_dek.py
-
-# 필드별 blind index HMAC 키 (user-phone, user-rrn)
-python3 bootstrap_blind_index_keys.py
-
-# 확인
-vault kv get -mount=ebiz_service ebiz_db/kek
-vault kv get -mount=ebiz_service ebiz_db/dek/board
-vault kv get -mount=ebiz_service ebiz_db/dek/user-pii
-vault kv get -mount=ebiz_service ebiz_db/blind-index/user-phone
-vault kv get -mount=ebiz_service ebiz_db/blind-index/user-rrn
+sh ./openbao_keys.sh create --namespace <NS> --addr https://<openbao>:8200 --token "$BAO_TOKEN" \
+  --mount ebiz_service --base ebiz_db --apply
+sh ./openbao_keys.sh show --namespace <NS> --mount ebiz_service --base ebiz_db
 ```
 
 > 출력에는 평문 KEK/HMAC 키가 포함된다. 터미널 기록·로그에 남기지 말 것.
