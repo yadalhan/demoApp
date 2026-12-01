@@ -146,6 +146,7 @@ java -jar xaandemo-0.0.22.jar \
 export BAO_ADDR=https://192.168.3.221:8200
 export BAO_CACERT=/home/xaan/ws/myapp/.ca/hactus-k8s-ca.crt
 export BAO_TOKEN=<ops-token>            # policy myapp-dek-admin
+export BAO_NAMESPACE=<NS>                # 필수 (또는 각 명령에 --namespace <NS>)
 
 T=/home/xaan/dsh/work/lima2026/vault-crypto/infra-guide
 sh $T/rotate_dek.sh status --domain board,user-pii

@@ -24,6 +24,7 @@ Usage:
 
 Requires: pycryptodome (already used by decrypt_passwords.py / installed in my_env)
 """
+import argparse
 import base64
 import os
 
@@ -47,13 +48,27 @@ def wrap(kek: bytes, kek_version: int, plaintext: bytes) -> bytes:
     return bytes([kek_version]) + iv + ciphertext + tag
 
 
+def parse_args():
+    parser = argparse.ArgumentParser(description="Generate KEK/DEK bootstrap commands for a namespace.")
+    parser.add_argument("--namespace",
+                        default=os.environ.get("BAO_NAMESPACE") or os.environ.get("VAULT_NAMESPACE"),
+                        help="OpenBao namespace for the printed commands (required)")
+    return parser.parse_args()
+
+
 def main():
+    args = parse_args()
+    namespace = (args.namespace or "").strip()
+    if not namespace:
+        raise SystemExit("namespace is required: pass --namespace <NS> or set BAO_NAMESPACE/VAULT_NAMESPACE")
+    env_prefix = f"BAO_NAMESPACE={namespace} "
+
     kek = os.urandom(32)
 
     print("=" * 78)
     print("1) Store the KEK (master key, version=1 - used only to wrap DEKs)")
     print("=" * 78)
-    print(f"vault kv put -mount={MOUNT} {BASE_PATH}/kek \\\n"
+    print(f"{env_prefix}vault kv put -mount={MOUNT} {BASE_PATH}/kek \\\n"
           f"  kek-v{KEK_VERSION}=\"{b64url(kek)}\" \\\n"
           f"  current-version=\"{KEK_VERSION}\"\n")
 
@@ -64,16 +79,16 @@ def main():
         dek = os.urandom(32)
         wrapped = wrap(kek, KEK_VERSION, dek)
         print(f"# domain: {domain}")
-        print(f"vault kv put -mount={MOUNT} {BASE_PATH}/dek/{domain} \\\n"
+        print(f"{env_prefix}vault kv put -mount={MOUNT} {BASE_PATH}/dek/{domain} \\\n"
               f"  dek-v1=\"{b64url(wrapped)}\" \\\n"
               f"  current-version=\"1\"\n")
 
     print("=" * 78)
     print("Verification commands")
     print("=" * 78)
-    print(f"vault kv get -mount={MOUNT} {BASE_PATH}/kek")
+    print(f"{env_prefix}vault kv get -mount={MOUNT} {BASE_PATH}/kek")
     for domain in DOMAINS:
-        print(f"vault kv get -mount={MOUNT} {BASE_PATH}/dek/{domain}")
+        print(f"{env_prefix}vault kv get -mount={MOUNT} {BASE_PATH}/dek/{domain}")
 
     print("\n[WARNING] This output contains the plaintext KEK and the wrapped DEKs.")
     print("          Do not leave it in terminal history/logs; run the commands above and then clear the screen immediately.")

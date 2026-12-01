@@ -296,13 +296,13 @@ def parse_args(argv=None):
                    help="CA bundle used to verify the https certificate (required for a private CA)")
     p.add_argument("--namespace",
                    default=os.environ.get("BAO_NAMESPACE") or os.environ.get("VAULT_NAMESPACE"),
-                   help="OpenBao namespace (sent as X-Vault-Namespace)")
+                   help="OpenBao namespace (required; sent as X-Vault-Namespace)")
     p.add_argument("--mount", default="myapp_service", help="kv-v2 mount")
     p.add_argument("--base", default="kms", help="base path inside the mount")
     p.add_argument("--transit-mount", default="transit")
     p.add_argument("--transit-key",
                    default=os.environ.get("BAO_TRANSIT_KEY") or os.environ.get("VAULT_TRANSIT_KEY")
-                   or "myapp-kek2")
+                   or "kek")
 
     p.add_argument("--db-host", default=os.environ.get("DB_HOST", "192.168.2.57"))
     p.add_argument("--db-port", default=int(os.environ.get("DB_PORT", "21716")), type=int)
@@ -332,6 +332,9 @@ def resolve_secret(value: str | None, file_path: str | None) -> str | None:
 
 def main(argv=None) -> int:
     args = parse_args(argv)
+
+    if not (args.namespace or "").strip():
+        raise SystemExit("namespace is required: pass --namespace <NS> or set BAO_NAMESPACE/VAULT_NAMESPACE")
 
     args.vault_token = resolve_secret(args.vault_token, args.vault_token_file)
     if not args.vault_token:

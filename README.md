@@ -195,6 +195,8 @@ JSON의 `board.password`, `users.id_no`/`phone`은 평문이므로, 스크립트
 읽어 앱과 동일한 형식으로 변환한다(`users.password`가 이미 BCrypt면 그대로 사용).
 
 ```bash
+export BAO_NAMESPACE=<NS>   # 네임스페이스 필수 (또는 --namespace <NS>)
+
 # 미리보기 (DB에 쓰지 않음)
 ./import_sample_data.py --board board.json --users users.json --dry-run
 

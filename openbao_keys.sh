@@ -30,7 +30,9 @@
 #     --blind-indexes   (default user-phone,user-rrn)
 #     --apply           actually write (default is dry-run)
 #     --force           overwrite existing keys (data loss risk)
+#     --namespace NS    OpenBao namespace (required; default $BAO_NAMESPACE)
 #     --old-addr/--old-token   migrate source server (default $OLD_BAO_ADDR/$OLD_BAO_TOKEN)
+#     --old-namespace NS       source namespace for migrate (required for migrate)
 #     --old-mount/--old-base/--old-transit-key   when the source paths differ from the
 #                                                target (defaults: same as --mount/--base/--transit-key)
 #     --policy NAME     policy name for create (default demoapp-read; empty to skip)
@@ -56,6 +58,8 @@ ADDR="${BAO_ADDR:-}"
 TOKEN="${BAO_TOKEN:-}"
 OLD_ADDR="${OLD_BAO_ADDR:-}"
 OLD_TOKEN="${OLD_BAO_TOKEN:-}"
+NAMESPACE="${BAO_NAMESPACE:-${VAULT_NAMESPACE:-}}"
+OLD_NAMESPACE="${OLD_BAO_NAMESPACE:-${OLD_VAULT_NAMESPACE:-}}"
 OLD_MOUNT=""
 OLD_BASE=""
 OLD_TRANSIT_MOUNT=""
@@ -87,6 +91,8 @@ while [ $# -gt 0 ]; do
     --transit-key) TRANSIT_KEY="$2"; shift 2 ;;
     --domains) DOMAINS="$2"; shift 2 ;;
     --blind-indexes) BLIND_INDEXES="$2"; shift 2 ;;
+    --namespace) NAMESPACE="$2"; shift 2 ;;
+    --old-namespace) OLD_NAMESPACE="$2"; shift 2 ;;
     --old-addr) OLD_ADDR="$2"; shift 2 ;;
     --old-token) OLD_TOKEN="$2"; shift 2 ;;
     --old-mount) OLD_MOUNT="$2"; shift 2 ;;
@@ -109,6 +115,8 @@ done
 [ -n "$OLD_TRANSIT_MOUNT" ] || OLD_TRANSIT_MOUNT="$TRANSIT_MOUNT"
 [ -n "$OLD_TRANSIT_KEY" ] || OLD_TRANSIT_KEY="$TRANSIT_KEY"
 
+[ -n "$NAMESPACE" ] || die "namespace is required: set BAO_NAMESPACE or pass --namespace <NS>"
+
 # ---------------------------------------------------------------- helpers
 # 32 random bytes (raw)
 random32() { dd if=/dev/urandom bs=32 count=1 2>/dev/null; }
@@ -127,8 +135,8 @@ b64u_dec() {
 b64len() { base64 -d | wc -c | tr -d ' '; }
 b64u_len() { b64u_dec | wc -c | tr -d ' '; }
 
-new_bao() { BAO_ADDR="$ADDR" BAO_TOKEN="$TOKEN" bao "$@"; }
-old_bao() { BAO_ADDR="$OLD_ADDR" BAO_TOKEN="$OLD_TOKEN" bao "$@"; }
+new_bao() { BAO_ADDR="$ADDR" BAO_TOKEN="$TOKEN" BAO_NAMESPACE="$NAMESPACE" VAULT_NAMESPACE="$NAMESPACE" bao "$@"; }
+old_bao() { BAO_ADDR="$OLD_ADDR" BAO_TOKEN="$OLD_TOKEN" BAO_NAMESPACE="$OLD_NAMESPACE" VAULT_NAMESPACE="$OLD_NAMESPACE" bao "$@"; }
 
 kek_path() { echo "$TRANSIT_MOUNT/keys/$TRANSIT_KEY"; }
 dek_path() { echo "$BASE/dek/$1"; }
@@ -145,6 +153,7 @@ require_new_conn() {
 }
 
 require_old_conn() {
+  [ -n "$OLD_NAMESPACE" ] || die "migrate requires --old-namespace or OLD_BAO_NAMESPACE"
   [ -n "$OLD_ADDR" ] || die "migrate requires --old-addr or OLD_BAO_ADDR"
   [ -n "$OLD_TOKEN" ] || die "migrate requires --old-token or OLD_BAO_TOKEN"
   old_bao token lookup >/dev/null 2>&1 || die "source OpenBao token/address check failed: $OLD_ADDR"
@@ -152,23 +161,23 @@ require_old_conn() {
 }
 
 show_remote() {
-  _label=$1; _addr=$2; _tok=$3
+  _label=$1; _addr=$2; _tok=$3; _ns=$4
   echo "== $_label ($_addr) =="
-  if BAO_ADDR="$_addr" BAO_TOKEN="$_tok" bao read -field=latest_version \
+  if BAO_ADDR="$_addr" BAO_TOKEN="$_tok" BAO_NAMESPACE="$_ns" VAULT_NAMESPACE="$_ns" bao read -field=latest_version \
         "$TRANSIT_MOUNT/keys/$TRANSIT_KEY" >/dev/null 2>&1; then
-    _lk=$(BAO_ADDR="$_addr" BAO_TOKEN="$_tok" bao read -field=latest_version "$TRANSIT_MOUNT/keys/$TRANSIT_KEY")
-    _md=$(BAO_ADDR="$_addr" BAO_TOKEN="$_tok" bao read -field=min_decryption_version "$TRANSIT_MOUNT/keys/$TRANSIT_KEY")
+    _lk=$(BAO_ADDR="$_addr" BAO_TOKEN="$_tok" BAO_NAMESPACE="$_ns" VAULT_NAMESPACE="$_ns" bao read -field=latest_version "$TRANSIT_MOUNT/keys/$TRANSIT_KEY")
+    _md=$(BAO_ADDR="$_addr" BAO_TOKEN="$_tok" BAO_NAMESPACE="$_ns" VAULT_NAMESPACE="$_ns" bao read -field=min_decryption_version "$TRANSIT_MOUNT/keys/$TRANSIT_KEY")
     echo "  KEK $(kek_path): latest_version=$_lk min_decryption=$_md"
   else
     echo "  KEK $(kek_path): missing"
   fi
   for _d in $(echo "$DOMAINS" | tr ',' ' '); do
-    if BAO_ADDR="$_addr" BAO_TOKEN="$_tok" bao kv get -mount="$MOUNT" "$(dek_path "$_d")" >/dev/null 2>&1; then
-      _cur=$(BAO_ADDR="$_addr" BAO_TOKEN="$_tok" bao kv get -field=current-version -mount="$MOUNT" "$(dek_path "$_d")")
+    if BAO_ADDR="$_addr" BAO_TOKEN="$_tok" BAO_NAMESPACE="$_ns" VAULT_NAMESPACE="$_ns" bao kv get -mount="$MOUNT" "$(dek_path "$_d")" >/dev/null 2>&1; then
+      _cur=$(BAO_ADDR="$_addr" BAO_TOKEN="$_tok" BAO_NAMESPACE="$_ns" VAULT_NAMESPACE="$_ns" bao kv get -field=current-version -mount="$MOUNT" "$(dek_path "$_d")")
       printf '  dek/%s: current-version=%s, fields=' "$_d" "$_cur"
       _v=1
       while [ "$_v" -le "$_cur" ]; do
-        _f=$(BAO_ADDR="$_addr" BAO_TOKEN="$_tok" bao kv get -field="dek-v$_v" -mount="$MOUNT" "$(dek_path "$_d")")
+        _f=$(BAO_ADDR="$_addr" BAO_TOKEN="$_tok" BAO_NAMESPACE="$_ns" VAULT_NAMESPACE="$_ns" bao kv get -field="dek-v$_v" -mount="$MOUNT" "$(dek_path "$_d")")
         printf 'dek-v%s(%sB wrapped) ' "$_v" "${#_f}"
         _v=$((_v + 1))
       done
@@ -178,8 +187,8 @@ show_remote() {
     fi
   done
   for _d in $(echo "$BLIND_INDEXES" | tr ',' ' '); do
-    if BAO_ADDR="$_addr" BAO_TOKEN="$_tok" bao kv get -mount="$MOUNT" "$(bi_path "$_d")" >/dev/null 2>&1; then
-      _len=$(BAO_ADDR="$_addr" BAO_TOKEN="$_tok" bao kv get -field=key -mount="$MOUNT" "$(bi_path "$_d")" | b64u_len)
+    if BAO_ADDR="$_addr" BAO_TOKEN="$_tok" BAO_NAMESPACE="$_ns" VAULT_NAMESPACE="$_ns" bao kv get -mount="$MOUNT" "$(bi_path "$_d")" >/dev/null 2>&1; then
+      _len=$(BAO_ADDR="$_addr" BAO_TOKEN="$_tok" BAO_NAMESPACE="$_ns" VAULT_NAMESPACE="$_ns" bao kv get -field=key -mount="$MOUNT" "$(bi_path "$_d")" | b64u_len)
       echo "  blind-index/$_d: key ${_len}B"
     else
       echo "  blind-index/$_d: missing"
@@ -231,7 +240,7 @@ field_to_ciphertext() { printf '%s' "$1" | b64u_dec; }
 cmd_show() {
   [ -n "$ADDR" ] || die "--addr or BAO_ADDR is required"
   [ -n "$TOKEN" ] || die "--token or BAO_TOKEN is required"
-  show_remote "new OpenBao" "$ADDR" "$TOKEN"
+  show_remote "new OpenBao" "$ADDR" "$TOKEN" "$NAMESPACE"
 }
 
 cmd_create() {

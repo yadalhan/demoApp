@@ -34,6 +34,7 @@ Usage:
 Environment:
   VAULT_ADDR / BAO_ADDR  (default http://192.168.2.57:28200)
   VAULT_TOKEN  (required unless only --self-test is used)
+  BAO_NAMESPACE / VAULT_NAMESPACE  (required unless only --self-test is used)
   DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD, DB_SCHEMA
 
 Requires: pycryptodome (or pycryptodomex), psycopg2-binary, hvac
@@ -156,7 +157,7 @@ def classify(domain_code: int, value: str, deks: dict) -> str:
 # Vault loading
 # --------------------------------------------------------------------------- #
 
-def load_from_vault():
+def load_from_vault(namespace: str):
     import hvac
 
     addr = (os.environ.get("BAO_ADDR") or os.environ.get("VAULT_ADDR")
@@ -166,7 +167,7 @@ def load_from_vault():
         print("[ERROR] VAULT_TOKEN is required to read KEK/DEK material", file=sys.stderr)
         sys.exit(2)
 
-    client = hvac.Client(url=addr, token=token)
+    client = hvac.Client(url=addr, token=token, namespace=namespace)
     if not client.is_authenticated():
         print(f"[ERROR] Vault authentication failed at {addr}", file=sys.stderr)
         sys.exit(2)
@@ -381,12 +382,21 @@ def main():
                         help="run crypto self-tests only (no Vault, no database)")
     parser.add_argument("--show", action="store_true",
                         help="print decrypted plaintext (default: masked)")
+    parser.add_argument("--namespace",
+                        default=os.environ.get("BAO_NAMESPACE") or os.environ.get("VAULT_NAMESPACE"),
+                        help="OpenBao namespace (required unless --self-test)")
     args = parser.parse_args()
 
     if args.self_test:
         return self_test()
 
-    deks, current = load_from_vault()
+    namespace = (args.namespace or "").strip()
+    if not namespace:
+        print("[ERROR] namespace is required: pass --namespace <NS> or set BAO_NAMESPACE/VAULT_NAMESPACE",
+              file=sys.stderr)
+        return 2
+
+    deks, current = load_from_vault(namespace)
     conn = connect()
     try:
         inspect(conn, deks, current, args.show)

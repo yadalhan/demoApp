@@ -23,6 +23,8 @@ import urllib.request
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+NAMESPACE = ""
+
 
 def b64u(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).decode().rstrip("=")
@@ -37,6 +39,8 @@ def call(addr: str, token: str, method: str, path: str, payload: dict | None = N
     data = json.dumps(payload).encode() if payload is not None else None
     req = urllib.request.Request(url, data=data, method=method)
     req.add_header("X-Vault-Token", token)
+    if NAMESPACE:
+        req.add_header("X-Vault-Namespace", NAMESPACE)
     if data:
         req.add_header("Content-Type", "application/json")
     try:
@@ -77,6 +81,8 @@ def transit_decrypt(addr, token, mount, key, ciphertext: str) -> bytes:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--addr", default="http://192.168.2.57:28200")
+    ap.add_argument("--namespace", default=os.environ.get("BAO_NAMESPACE") or os.environ.get("VAULT_NAMESPACE"),
+                    help="OpenBao namespace (required; or BAO_NAMESPACE/VAULT_NAMESPACE)")
     ap.add_argument("--token", default=os.environ.get("BAO_TOKEN", ""))
     ap.add_argument("--mount", default="ebiz_service")
     ap.add_argument("--base", default="ebiz_db")
@@ -86,6 +92,11 @@ def main() -> int:
     ap.add_argument("--backup", default="./dek_transit_backup.json")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
+
+    global NAMESPACE
+    NAMESPACE = (args.namespace or "").strip()
+    if not NAMESPACE:
+        raise SystemExit("[ERROR] namespace is required: pass --namespace <NS> or set BAO_NAMESPACE/VAULT_NAMESPACE")
 
     if not args.token:
         raise SystemExit("BAO_TOKEN is required")

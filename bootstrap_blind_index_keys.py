@@ -21,6 +21,7 @@ Usage:
 
 Requires: nothing beyond the standard library.
 """
+import argparse
 import base64
 import os
 
@@ -33,21 +34,35 @@ def b64url(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).decode("ascii").rstrip("=")
 
 
+def parse_args():
+    parser = argparse.ArgumentParser(description="Generate blind-index key bootstrap commands for a namespace.")
+    parser.add_argument("--namespace",
+                        default=os.environ.get("BAO_NAMESPACE") or os.environ.get("VAULT_NAMESPACE"),
+                        help="OpenBao namespace for the printed commands (required)")
+    return parser.parse_args()
+
+
 def main():
+    args = parse_args()
+    namespace = (args.namespace or "").strip()
+    if not namespace:
+        raise SystemExit("namespace is required: pass --namespace <NS> or set BAO_NAMESPACE/VAULT_NAMESPACE")
+    env_prefix = f"BAO_NAMESPACE={namespace} "
+
     print("=" * 78)
     print("Generate and store one blind index HMAC key per field (unversioned)")
     print("=" * 78)
     for index_name in INDEX_NAMES:
         key = os.urandom(32)
         print(f"# index: {index_name}")
-        print(f"vault kv put -mount={MOUNT} {BASE_PATH}/{index_name} \\\n"
+        print(f"{env_prefix}vault kv put -mount={MOUNT} {BASE_PATH}/{index_name} \\\n"
               f"  key=\"{b64url(key)}\"\n")
 
     print("=" * 78)
     print("Verification commands")
     print("=" * 78)
     for index_name in INDEX_NAMES:
-        print(f"vault kv get -mount={MOUNT} {BASE_PATH}/{index_name}")
+        print(f"{env_prefix}vault kv get -mount={MOUNT} {BASE_PATH}/{index_name}")
 
     print("\n[WARNING] This output contains the plaintext HMAC keys.")
     print("          Do not leave it in terminal history/logs; run the commands above and then clear the screen immediately.")
