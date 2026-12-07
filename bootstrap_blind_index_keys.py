@@ -25,9 +25,9 @@ import argparse
 import base64
 import os
 
-INDEX_NAMES = ["user-phone", "user-rrn"]
-MOUNT = "ebiz_service"
-BASE_PATH = "ebiz_db/blind-index"
+DEFAULT_INDEXES = ["user-phone", "user-rrn"]
+DEFAULT_MOUNT = "ebiz_service"
+DEFAULT_BASE_PATH = "ebiz_db/blind-index"
 
 
 def b64url(data: bytes) -> str:
@@ -39,6 +39,11 @@ def parse_args():
     parser.add_argument("--namespace",
                         default=os.environ.get("BAO_NAMESPACE") or os.environ.get("VAULT_NAMESPACE"),
                         help="OpenBao namespace for the printed commands (required)")
+    parser.add_argument("--indexes", default=",".join(DEFAULT_INDEXES),
+                        help="comma-separated blind-index names (default: user-phone,user-rrn)")
+    parser.add_argument("--mount", default=DEFAULT_MOUNT, help="kv-v2 mount (default: ebiz_service)")
+    parser.add_argument("--base", default=DEFAULT_BASE_PATH,
+                        help="blind-index base path inside the mount (default: ebiz_db/blind-index)")
     return parser.parse_args()
 
 
@@ -48,21 +53,24 @@ def main():
     if not namespace:
         raise SystemExit("namespace is required: pass --namespace <NS> or set BAO_NAMESPACE/VAULT_NAMESPACE")
     env_prefix = f"BAO_NAMESPACE={namespace} "
+    index_names = [name.strip() for name in args.indexes.split(",") if name.strip()]
+    if not index_names:
+        raise SystemExit("--indexes must contain at least one name")
 
     print("=" * 78)
     print("Generate and store one blind index HMAC key per field (unversioned)")
     print("=" * 78)
-    for index_name in INDEX_NAMES:
+    for index_name in index_names:
         key = os.urandom(32)
         print(f"# index: {index_name}")
-        print(f"{env_prefix}vault kv put -mount={MOUNT} {BASE_PATH}/{index_name} \\\n"
+        print(f"{env_prefix}vault kv put -mount={args.mount} {args.base}/{index_name} \\\n"
               f"  key=\"{b64url(key)}\"\n")
 
     print("=" * 78)
     print("Verification commands")
     print("=" * 78)
-    for index_name in INDEX_NAMES:
-        print(f"{env_prefix}vault kv get -mount={MOUNT} {BASE_PATH}/{index_name}")
+    for index_name in index_names:
+        print(f"{env_prefix}vault kv get -mount={args.mount} {args.base}/{index_name}")
 
     print("\n[WARNING] This output contains the plaintext HMAC keys.")
     print("          Do not leave it in terminal history/logs; run the commands above and then clear the screen immediately.")

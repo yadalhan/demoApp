@@ -131,14 +131,20 @@ sh ./openbao_keys.sh verify --namespace service_a --mount myapp_service --base k
 
 ### `bootstrap_blind_index_keys.py`
 
-전화번호/주민번호 검색용 HMAC blind-index 키 2개를 생성하고 `vault kv put` 명령을 출력합니다.
+blind-index HMAC 키를 생성하고 `vault kv put` 명령을 출력합니다. 기본값은 demoApp의
+`user-phone`/`user-rrn`이며, `--indexes`/`--mount`/`--base`로 다른 프로젝트에 사용할 수 있습니다.
 
 ```bash
 python3 bootstrap_blind_index_keys.py --namespace service_a
+# 다른 프로젝트 예 (SGD Peru)
+python3 bootstrap_blind_index_keys.py --namespace <NS> \
+  --indexes rem-idx,emp_dni-idx,dni_emis_idx \
+  --mount <MOUNT> --base <BASE>/blind-index
 ```
 
 - 표준 라이브러리만 필요합니다.
-- 키를 교체하면 `phone_blind_idx`/`id_no_blind_idx` 전체 재색인이 필요합니다.
+- 키를 교체하면 해당 blind-index 컬럼 전체 재색인이 필요합니다.
+- 키 이름/경로가 바뀌면 저장·검색 코드도 함께 바꿔야 합니다.
 
 ### `decrypt_passwords.py`
 
